@@ -144,11 +144,16 @@ export function triggerDebouncedSync(delayMs = 1500) {
 
 export function getCloudSyncStatus() {
   loadPersistedSyncState();
+  const dbMode = getDbMode();
   const cloudUrl = process.env.CLOUD_MONGO_URL || process.env.MONGO_URL || "";
+  const cloudConnected =
+    dbMode === "cloud"
+      ? mongoose.connection.readyState === 1
+      : Boolean(cloudConn && cloudConn.readyState === 1);
   return {
-    dbMode: getDbMode(),
+    dbMode,
     cloudConfigured: Boolean(cloudUrl && cloudUrl.includes("mongodb")),
-    cloudConnected: Boolean(cloudConn && cloudConn.readyState === 1),
+    cloudConnected,
     syncing: isSyncing,
     lastSyncedAt: syncState.lastSyncedAt,
     lastPushCount: syncState.lastPushCount,
@@ -301,11 +306,12 @@ async function pushLocalOutboxToCloud(remoteDb) {
         }
 
         doc = await promoteLocalUploadsInDoc(col, doc);
+        const syncedDoc = { ...doc, _syncedAt: new Date() };
 
         if (col === "counters" && doc.key) {
           await remoteCol.updateOne(
             { key: doc.key },
-            { $max: { seq: doc.seq || 0 } },
+            { $max: { seq: doc.seq || 0 }, $set: { _syncedAt: syncedDoc._syncedAt } },
             { upsert: true }
           );
         } else {
@@ -314,13 +320,13 @@ async function pushLocalOutboxToCloud(remoteDb) {
             const filter = Object.fromEntries(naturalKeys.map((k) => [k, doc[k]]));
             const existingRemote = await remoteCol.findOne(filter);
             if (existingRemote && String(existingRemote._id) !== String(doc._id)) {
-              const { _id, ...rest } = doc;
+              const { _id, ...rest } = syncedDoc;
               await remoteCol.updateOne({ _id: existingRemote._id }, { $set: rest });
             } else {
-              await remoteCol.replaceOne({ _id: doc._id }, doc, { upsert: true });
+              await remoteCol.replaceOne({ _id: doc._id }, syncedDoc, { upsert: true });
             }
           } else {
-            await remoteCol.replaceOne({ _id: doc._id }, doc, { upsert: true });
+            await remoteCol.replaceOne({ _id: doc._id }, syncedDoc, { upsert: true });
           }
         }
 
@@ -336,7 +342,7 @@ async function pushLocalOutboxToCloud(remoteDb) {
               const field = col === "orders" ? "orderNumber" : "invoiceNumber";
               doc[field] = `${doc[field]}-L${String(doc._id).slice(-3).toUpperCase()}`;
               await localCol.updateOne({ _id: oid }, { $set: { [field]: doc[field] } });
-              await remoteCol.replaceOne({ _id: oid }, doc, { upsert: true });
+              await remoteCol.replaceOne({ _id: oid }, { ...doc, _syncedAt: new Date() }, { upsert: true });
               outboxMap.delete(`${col}:${mut.id}`);
               pushedCount++;
             }
@@ -371,14 +377,25 @@ async function pullFromCloudToLocal(remoteDb) {
           const localCol = localDb.collection(col);
 
           const lastSyncIso = syncState.collectionTimestamps[col];
-          const localCount = await localCol.estimatedDocumentCount();
+          const [localCount, remoteCount] = await Promise.all([
+            localCol.estimatedDocumentCount(),
+            remoteCol.estimatedDocumentCount(),
+          ]);
 
           let query = {};
-          // Incremental pull if local collection already has data and we have a timestamp
-          if (lastSyncIso && localCount > 0 && col !== "counters" && col !== "settings") {
-            const sinceDate = new Date(new Date(lastSyncIso).getTime() - 5000);
+          // Incremental pull only when local count has not fallen behind remote count;
+          // include _syncedAt so offline/delayed pushes with older createdAt/updatedAt are never skipped.
+          if (
+            lastSyncIso &&
+            localCount > 0 &&
+            localCount >= remoteCount &&
+            col !== "counters" &&
+            col !== "settings"
+          ) {
+            const sinceDate = new Date(new Date(lastSyncIso).getTime() - 30000);
             query = {
               $or: [
+                { _syncedAt: { $gt: sinceDate } },
                 { updatedAt: { $gt: sinceDate } },
                 { createdAt: { $gt: sinceDate } },
               ],
