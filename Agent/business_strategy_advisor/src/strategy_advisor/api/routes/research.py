@@ -35,23 +35,19 @@ async def providers_status():
 @router.get("/v1/providers/status/detailed")
 async def providers_status_detailed():
     settings = get_settings()
-    from ...core.provider_health import business_intelligence_status, llm_status
+    from ...core.provider_health import business_intelligence_status, llm_status, tavily_status, firecrawl_status
     bi = business_intelligence_status()
     llm = llm_status()
     return [
         bi,
         llm,
-        {"name": "tavily", "configured": bool(settings.tavily_api_key or settings.tavily_mcp_url),
-         "connected": False, "authenticated": bool(settings.tavily_api_key), "available": False,
-         "mock_mode": not bool(settings.tavily_api_key or settings.tavily_mcp_url), "last_success": None, "last_error": None},
+        tavily_status(),
         {"name": "brave", "configured": bool(settings.brave_api_key), "connected": False, "authenticated": bool(settings.brave_api_key),
          "available": False, "mock_mode": not bool(settings.brave_api_key), "last_success": None, "last_error": None},
         {"name": "places", "configured": bool(settings.google_places_api_key), "connected": False,
          "authenticated": bool(settings.google_places_api_key), "available": False,
          "mock_mode": not bool(settings.google_places_api_key), "last_success": None, "last_error": None},
-        {"name": "firecrawl", "configured": bool(os.getenv("FIRECRAWL_API_KEY") or os.getenv("FIRECRAWL_MCP_URL")), "connected": False,
-         "authenticated": bool(os.getenv("FIRECRAWL_API_KEY")), "available": False,
-         "mock_mode": not bool(os.getenv("FIRECRAWL_API_KEY") or os.getenv("FIRECRAWL_MCP_URL")), "last_success": None, "last_error": None},
+        firecrawl_status(),
     ]
 
 

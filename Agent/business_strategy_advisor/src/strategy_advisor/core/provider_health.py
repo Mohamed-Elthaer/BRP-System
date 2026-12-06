@@ -88,3 +88,78 @@ def llm_status() -> Dict[str, Any]:
         last_success=None,
         last_error=None,
     )
+
+
+def _probe(name: str, fn) -> Dict[str, Any]:
+    """Run a real verification fn; classify the outcome honestly."""
+    import urllib.error
+
+    try:
+        ok, detail = fn()
+        return _put(name, connected=bool(ok), authenticated=bool(ok), available=bool(ok),
+                    last_success="ok" if ok else None, last_error=None if ok else detail)
+    except urllib.error.HTTPError as exc:  # noqa: PERF203
+        code = exc.code
+        if code in (401, 403):
+            state, err = "auth_failed", f"HTTP {code}"
+        else:
+            state, err = "request_failed", f"HTTP {code}"
+        logger.warning("%s verification: %s", name, state)
+        return _put(name, connected=False, authenticated=False, available=False,
+                    last_success=None, last_error=err)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("%s verification failed: %s", name, type(exc).__name__)
+        return _put(name, connected=False, authenticated=False, available=False,
+                    last_success=None, last_error=type(exc).__name__)
+
+
+def tavily_status() -> Dict[str, Any]:
+    settings = get_settings()
+    cached = _get("tavily")
+    if cached:
+        return cached
+    if not settings.tavily_api_key:
+        return _put("tavily", configured=False, connected=False, authenticated=False,
+                    available=False, mock_mode=True, last_success=None, last_error=None)
+    import json
+    import urllib.request
+
+    def probe():
+        payload = json.dumps({"query": "test", "max_results": 1}).encode()
+        req = urllib.request.Request("https://api.tavily.com/search", data=payload,
+                                     headers={"Content-Type": "application/json",
+                                              "Authorization": f"Bearer {settings.tavily_api_key}"}, method="POST")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode())
+        results = data.get("results") or []
+        return (len(results) >= 1, "no_results")
+
+    entry = _probe("tavily", probe)
+    entry.update(name="tavily", configured=True, mock_mode=False)
+    return entry
+
+
+def firecrawl_status() -> Dict[str, Any]:
+    settings = get_settings()
+    cached = _get("firecrawl")
+    if cached:
+        return cached
+    if not settings.firecrawl_api_key:
+        return _put("firecrawl", configured=False, connected=False, authenticated=False,
+                    available=False, mock_mode=True, last_success=None, last_error=None)
+    import json
+    import urllib.request
+
+    def probe():
+        payload = json.dumps({"url": "https://example.com", "formats": ["markdown"]}).encode()
+        req = urllib.request.Request("https://api.firecrawl.dev/v1/scrape", data=payload,
+                                     headers={"Content-Type": "application/json",
+                                              "Authorization": f"Bearer {settings.firecrawl_api_key}"}, method="POST")
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            data = json.loads(resp.read().decode())
+        md = (data.get("data") or {}).get("markdown") or ""
+        return (len(md) > 0, "no_content")
+
+    entry = _probe("firecrawl", probe)
+    entry.update(name="firecrawl", configured=True, mock_mode=False)
+    return entry
