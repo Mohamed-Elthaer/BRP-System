@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+import os
+
+from fastapi import APIRouter, Depends, Request
 
 from ..dependencies import api_key_dependency
 from ..schemas import CapabilitiesResponse, ProviderStatus, ProviderStatusDetailed
@@ -33,14 +35,12 @@ async def providers_status():
 @router.get("/v1/providers/status/detailed")
 async def providers_status_detailed():
     settings = get_settings()
-    from ..integrations.llm.client import LlmClient
-    llm = LlmClient()
+    from ...core.provider_health import business_intelligence_status, llm_status
+    bi = business_intelligence_status()
+    llm = llm_status()
     return [
-        {"name": "business_intelligence", "configured": True, "connected": False, "authenticated": False,
-         "available": settings.bi_provider == "mock", "mock_mode": settings.bi_provider == "mock",
-         "last_success": None, "last_error": None},
-        {"name": "llm", "configured": llm.available(), "connected": llm.available(), "authenticated": llm.available(),
-         "available": llm.available(), "mock_mode": not llm.available(), "last_success": None, "last_error": None},
+        bi,
+        llm,
         {"name": "tavily", "configured": bool(settings.tavily_api_key or settings.tavily_mcp_url),
          "connected": False, "authenticated": bool(settings.tavily_api_key), "available": False,
          "mock_mode": not bool(settings.tavily_api_key or settings.tavily_mcp_url), "last_success": None, "last_error": None},
@@ -49,6 +49,9 @@ async def providers_status_detailed():
         {"name": "places", "configured": bool(settings.google_places_api_key), "connected": False,
          "authenticated": bool(settings.google_places_api_key), "available": False,
          "mock_mode": not bool(settings.google_places_api_key), "last_success": None, "last_error": None},
+        {"name": "firecrawl", "configured": bool(os.getenv("FIRECRAWL_API_KEY") or os.getenv("FIRECRAWL_MCP_URL")), "connected": False,
+         "authenticated": bool(os.getenv("FIRECRAWL_API_KEY")), "available": False,
+         "mock_mode": not bool(os.getenv("FIRECRAWL_API_KEY") or os.getenv("FIRECRAWL_MCP_URL")), "last_success": None, "last_error": None},
     ]
 
 
@@ -66,3 +69,26 @@ async def capabilities():
                  "/v1/plans", "/v1/plans/{plan_id}", "/v1/research/sources/{research_id}",
                  "/v1/providers/status", "/v1/capabilities"]
     return CapabilitiesResponse(service=settings.service_name, version=settings.service_version, providers=providers, endpoints=endpoints)
+
+
+@router.get("/v1/settings/firecrawl")
+async def get_firecrawl_setting(request: Request, business_id: str = ""):
+    from ...integrations.erp_identity import resolve_identity
+    import os as _os
+    from ...persistence.repositories import FirecrawlSettingRepository
+    token = request.cookies.get("token")
+    bid = resolve_identity(token, business_id)["business_id"]
+    configured = bool(_os.getenv("FIRECRAWL_API_KEY") or _os.getenv("FIRECRAWL_MCP_URL"))
+    enabled = FirecrawlSettingRepository().get(bid)
+    return {"business_id": bid, "configured": configured, "enabled": enabled,
+            "effective": bool(configured and enabled)}
+
+
+@router.post("/v1/settings/firecrawl")
+async def set_firecrawl_setting(request: Request, business_id: str = "", enabled: bool = False, updated_by: str = "owner"):
+    from ...integrations.erp_identity import resolve_identity
+    from ...persistence.repositories import FirecrawlSettingRepository
+    token = request.cookies.get("token")
+    bid = resolve_identity(token, business_id)["business_id"]
+    FirecrawlSettingRepository().set(bid, enabled, updated_by)
+    return {"business_id": bid, "enabled": enabled, "status": "saved"}

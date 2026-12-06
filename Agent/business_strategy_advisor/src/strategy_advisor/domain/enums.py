@@ -25,6 +25,7 @@ class PlanStatus(str, Enum):
     DRAFT = "draft"
     UNDER_REVIEW = "under_review"
     APPROVED = "approved"
+    REJECTED = "rejected"
     IN_PROGRESS = "in_progress"
     PAUSED = "paused"
     COMPLETED = "completed"

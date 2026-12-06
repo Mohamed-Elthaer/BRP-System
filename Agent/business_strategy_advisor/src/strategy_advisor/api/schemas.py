@@ -70,3 +70,9 @@ class HealthResponse(BaseModel):
     version: str
     bi_provider: str
     llm_available: bool
+
+
+class ChatRequestIn(BaseModel):
+    message: str
+    conversation_id: Optional[str] = None
+    business_id: Optional[str] = None

@@ -1,0 +1,9 @@
+{
+  "name": "brp-erp-business-data-mcp",
+  "version": "0.1.0",
+  "type": "commonjs",
+  "main": "server.js",
+  "dependencies": {
+    "mongoose": "^9.0.0"
+  }
+}

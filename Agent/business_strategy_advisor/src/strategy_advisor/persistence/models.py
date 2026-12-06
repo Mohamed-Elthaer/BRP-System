@@ -54,3 +54,38 @@ class KpiObservationRecord(Base):
     value = Column(Float, nullable=True)
     observed_at = Column(DateTime, default=datetime.utcnow)
     notes = Column(Text, nullable=True)
+
+
+class FirecrawlSettingRecord(Base):
+    __tablename__ = "firecrawl_settings"
+    business_id = Column(String(128), primary_key=True)
+    enabled = Column(Integer, default=1)
+    updated_by = Column(String(128), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    configuration_version = Column(Integer, default=1)
+
+
+class ConversationRecord(Base):
+    __tablename__ = "conversations"
+    conversation_id = Column(String(128), primary_key=True)
+    business_id = Column(String(128), nullable=False, index=True)
+    user_id = Column(String(128), nullable=True, index=True)
+    title = Column(String(256), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ChatMessageRecord(Base):
+    __tablename__ = "chat_messages"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    conversation_id = Column(String(128), nullable=False, index=True)
+    business_id = Column(String(128), nullable=False, index=True)
+    role = Column(String(16), nullable=False)  # user | assistant | tool
+    content = Column(Text, nullable=False)
+    intent = Column(String(64), nullable=True)
+    executed_tools = Column(JSON, nullable=True)
+    evidence_refs = Column(JSON, nullable=True)
+    related_plan_id = Column(String(128), nullable=True)
+    action_status = Column(String(32), nullable=True)
+    clarification_required = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)

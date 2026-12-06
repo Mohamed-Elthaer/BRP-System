@@ -8,6 +8,15 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+# Load the project .env regardless of how the app is started (run.py OR uvicorn).
+# override=False keeps real process env authoritative; never overwrites secrets.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
+except Exception:  # noqa: BLE001
+    pass
+
 
 def _env(name: str, default: Optional[str] = None) -> Optional[str]:
     val = os.getenv(name)
@@ -42,8 +51,8 @@ class Settings(BaseModel):
     # LLM
     llm_provider: str = Field(default_factory=lambda: _env("LLM_PROVIDER", "groq"))
     groq_api_key: Optional[str] = Field(default_factory=lambda: _env("GROQ_API_KEY"))
-    groq_model: str = Field(default_factory=lambda: _env("GROQ_MODEL", "llama-3.3-70b-versatile"))
-    groq_fast_model: Optional[str] = Field(default_factory=lambda: _env("GROQ_FAST_MODEL"))
+    groq_model: str = Field(default_factory=lambda: _env("GROQ_MODEL", "openai/gpt-oss-120b"))
+    groq_fast_model: Optional[str] = Field(default_factory=lambda: _env("GROQ_FAST_MODEL", "openai/gpt-oss-20b"))
     llm_timeout_seconds: int = Field(default_factory=lambda: _env_int("LLM_TIMEOUT_SECONDS", 60))
 
     # MCP / research
@@ -51,6 +60,16 @@ class Settings(BaseModel):
     tavily_mcp_url: Optional[str] = Field(default_factory=lambda: _env("TAVILY_MCP_URL"))
     brave_api_key: Optional[str] = Field(default_factory=lambda: _env("BRAVE_API_KEY"))
     google_places_api_key: Optional[str] = Field(default_factory=lambda: _env("GOOGLE_PLACES_API_KEY"))
+    firecrawl_api_key: Optional[str] = Field(default_factory=lambda: _env("FIRECRAWL_API_KEY"))
+    firecrawl_mcp_url: Optional[str] = Field(default_factory=lambda: _env("FIRECRAWL_MCP_URL"))
+    firecrawl_default_enabled: bool = Field(default_factory=lambda: _env_bool("FIRECRAWL_DEFAULT_ENABLED", True))
+
+    # MCP Hub
+    mcp_enabled: bool = Field(default_factory=lambda: _env_bool("MCP_ENABLED", True))
+    mcp_erp_server_enabled: bool = Field(default_factory=lambda: _env_bool("ERP_MCP_ENABLED", True))
+    mcp_erp_command: str = Field(default_factory=lambda: _env("ERP_MCP_COMMAND", "node"))
+    mcp_erp_args: str = Field(default_factory=lambda: _env("ERP_MCP_ARGS", ""))
+    mcp_request_timeout: int = Field(default_factory=lambda: _env_int("MCP_REQUEST_TIMEOUT", 45))
 
     # Business Intelligence adapter
     bi_provider: str = Field(default_factory=lambda: _env("BI_PROVIDER", "mock"))

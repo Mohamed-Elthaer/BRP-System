@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 class McpServerConfig(BaseModel):
     server_id: str
+    server_name: str = ""
     provider: str
     transport: str = "http"  # http | stdio | sse
     endpoint: Optional[str] = None

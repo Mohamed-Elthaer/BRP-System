@@ -32,7 +32,8 @@ class LlmClient:
             req = urllib.request.Request(
                 "https://api.groq.com/openai/v1/chat/completions",
                 data=json.dumps(payload).encode(),
-                headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.settings.groq_api_key}"},
+                headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.settings.groq_api_key}",
+                         "User-Agent": "brp-strategic-intelligence/0.1"},
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=self.settings.llm_timeout_seconds) as resp:

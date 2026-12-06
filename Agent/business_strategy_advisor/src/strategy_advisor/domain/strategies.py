@@ -63,3 +63,8 @@ class StrategyAnalysis(BaseModel):
     options: List[StrategyOption] = Field(default_factory=list)
     recommended_option_id: Optional[str] = None
     rationale: str = ""
+    reasoning_source: str = "deterministic"
+    llm_note: Optional[str] = None
+    tool_calls: list = []
+    llm_strategy: dict = {}
+    root_causes: list = []

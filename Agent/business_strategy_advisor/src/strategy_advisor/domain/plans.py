@@ -42,6 +42,27 @@ class BusinessPlan(BaseModel):
     updated_at: datetime = Field(default_factory=datetime.utcnow)
     objective: str
     executive_summary: str = ""
+    reasoning_source: str = "deterministic"
+    tool_calls: list = []
+    llm_strategy: dict = {}
+    evidence_context: dict = {}
+    # extended 26-section plan fields (optional for backward compatibility)
+    business_objectives: list = []
+    key_findings: list = []
+    unified_evidence_register: list = []
+    business_diagnosis: dict = {}
+    root_cause_analysis: list = []
+    strategic_objectives: list = []
+    strategy_comparison: list = []
+    selection_rationale: str = ""
+    financial_baseline: dict = {}
+    financial_analysis: dict = {}
+    detailed_initiatives: list = []
+    kpi_framework: list = []
+    risk_analysis: list = []
+    management_recommendations: list = []
+    review_schedule: list = []
+    reassessment_conditions: list = []
     business_overview: str = ""
     current_situation: str = ""
     internal_analysis: str = ""

@@ -8,24 +8,32 @@ from ..domain import StrategyAction
 
 
 def build_roadmap(selected_option_id: str, horizon_days: int) -> List[StrategyAction]:
+    # objective-aware action sets
+    if selected_option_id == "opt_conservative":
+        action_sets = [
+            ("7-day", 7, [("A1", "Baseline measurement", "Establish current metrics", "Record revenue, margin, waste and low-stock baseline.", "high")]),
+            ("30-day", 30, [("A2", "Portion standardization", "Reduce waste", "Standardize recipes and portion sizes; train staff.", "high"),
+                            ("A3", "FIFO stock rotation", "Reduce waste", "Implement FIFO and weekly stock counts.", "medium")]),
+        ]
+    elif selected_option_id == "opt_aggressive":
+        action_sets = [
+            ("7-day", 7, [("A1", "Baseline measurement", "Establish current metrics", "Record revenue, margin, waste and low-stock baseline.", "high")]),
+            ("30-day", 30, [("A2", "Marketing pilot", "Increase revenue", "Run targeted promotion for low-demand hours.", "high")]),
+            ("60-day", 60, [("A3", "New product pilot", "Explore growth", "Pilot one new high-margin product category.", "medium")]),
+        ]
+    else:
+        action_sets = [
+            ("7-day", 7, [("A1", "Baseline measurement", "Establish current metrics", "Record revenue, margin, waste and low-stock baseline.", "high")]),
+            ("30-day", 30, [("A2", "Pricing review", "Improve margin", "Reprice low-margin high-demand items.", "medium")]),
+            ("60-day", 60, [("A3", "Menu mix optimization", "Improve margin", "Promote high-margin items; bundle slow movers.", "medium")]),
+        ]
+    if horizon_days >= 90 and not any(p[0] == "90-day" for p in action_sets):
+        action_sets.append(("90-day", 90, [("A4", "Review and iterate", "Continuous improvement", "Review KPIs and adjust strategy.", "medium")]))
+
     phases = []
-    if horizon_days >= 7:
-        phases.append(("7-day", 7, [
-            ("A1", "Baseline measurement", "Establish current metrics", "Record revenue, margin, waste and low-stock baseline.", "high"),
-        ]))
-    if horizon_days >= 30:
-        phases.append(("30-day", 30, [
-            ("A2", "Portion standardization", "Reduce waste", "Standardize recipes and portion sizes; train staff.", "high"),
-            ("A3", "FIFO stock rotation", "Reduce waste", "Implement FIFO and weekly stock counts.", "medium"),
-        ]))
-    if horizon_days >= 60:
-        phases.append(("60-day", 60, [
-            ("A4", "Pricing review", "Improve margin", "Reprice low-margin high-demand items and promote high-margin items.", "medium"),
-        ]))
-    if horizon_days >= 90:
-        phases.append(("90-day", 90, [
-            ("A5", "Marketing pilot", "Increase revenue", "Run targeted promotion for low-demand hours.", "medium"),
-        ]))
+    for phase, target_day, items in action_sets:
+        if horizon_days >= target_day:
+            phases.append((phase, target_day, items))
 
     actions: List[StrategyAction] = []
     for phase, target_day, items in phases:

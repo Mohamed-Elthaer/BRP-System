@@ -23,6 +23,20 @@ def generate_options(request, evidence, research_summary: str = "") -> StrategyA
         problems.append(f"Waste is {waste}% (target <=3%).")
     if net_margin < 15:
         problems.append(f"Net margin is {net_margin}% (target >=15%).")
+    # objective-specific framing
+    obj = request.objective.value
+    if obj == "reduce_waste":
+        problems.append("Focus: reduce ingredient waste and portion variance.")
+    elif obj == "improve_pricing":
+        problems.append("Focus: pricing and contribution margin optimization.")
+    elif obj == "evaluate_expansion":
+        problems.append("Focus: capacity and market feasibility for expansion.")
+    elif obj == "research_competitors":
+        problems.append("Focus: competitive positioning and pricing gaps.")
+    elif obj == "evaluate_marketing":
+        problems.append("Focus: low-demand hours and promotional ROI.")
+    elif obj == "reduce_operational_expenses":
+        problems.append("Focus: operating cost reduction and efficiency.")
     if not problems:
         problems.append("No critical internal problem detected; focus on growth and differentiation.")
 
@@ -107,7 +121,24 @@ def generate_options(request, evidence, research_summary: str = "") -> StrategyA
         opt.score = round(sum(opt.score_breakdown.values()), 3)
 
     options.sort(key=lambda o: o.score, reverse=True)
-    recommended = options[0].option_id if options else None
+    # objective-driven selection preference (deterministic fallback)
+    pref = {
+        "reduce_waste": "opt_conservative",
+        "reduce_operational_expenses": "opt_conservative",
+        "improve_pricing": "opt_balanced",
+        "improve_menu_profitability": "opt_balanced",
+        "research_competitors": "opt_balanced",
+        "increase_profitability": "opt_balanced",
+        "increase_revenue": "opt_aggressive",
+        "evaluate_marketing": "opt_aggressive",
+        "evaluate_expansion": "opt_aggressive",
+        "explore_new_products": "opt_aggressive",
+    }.get(request.objective.value)
+    available_ids = {o.option_id for o in options}
+    if pref and pref in available_ids:
+        recommended = pref
+    else:
+        recommended = options[0].option_id if options else None
 
     trade_offs = [
         TradeOff(decision="Price reduction vs contribution margin",
