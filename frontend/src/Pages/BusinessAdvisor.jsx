@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { toast } from "react-toastify";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -181,7 +181,11 @@ const payload = buildAdvisorPayload({
           >
             {firecrawl?.enabled ? "Disable" : "Enable"}
           </Button>
-          {!firecrawl?.configured && <p className="text-xs text-muted">Configure FIRECRAWL_API_KEY or FIRECRAWL_MCP_URL to enable.</p>}
+          {firecrawl ? (
+            !firecrawl.configured && <p className="text-xs text-muted">Configure FIRECRAWL_API_KEY or FIRECRAWL_MCP_URL to enable.</p>
+          ) : (
+            <p className="text-xs text-muted">Advisor service unavailable — start the AI Business Advisor backend (port 8011) to configure.</p>
+          )}
         </div>
       </Card>
 

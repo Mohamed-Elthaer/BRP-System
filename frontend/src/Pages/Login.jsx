@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "react-toastify";
 import { ArrowRight, Check, ChefHat, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { loginUser, logoutUser } from "../Redux/Slices/authSlice.js";
+import { getSetupStatus } from "../Api/authApi.js";
 import { ROLE_META, ROLE_ORDER } from "../Utils/constants.js";
 import Button from "../Components/ui/Button.jsx";
 import { Input } from "../Components/ui/Fields.jsx";
@@ -25,6 +26,17 @@ export default function Login() {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [mismatch, setMismatch] = useState("");
+  const [needsSetup, setNeedsSetup] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    getSetupStatus()
+      .then((res) => {
+        if (active && res?.needsSetup) setNeedsSetup(true);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   // بنمنع التحويل التلقائي أثناء الدخول لحد ما نتأكد إن الدور المختار مطابق لحساب الباك
   if (user && !busy && !initializing) return <Navigate to={ROLE_META[user.role]?.home || "/"} replace />;
@@ -44,7 +56,7 @@ export default function Login() {
       }
       navigate(ROLE_META[role].home, { replace: true });
     } catch (err) {
-      toast.error(err);
+      toast.error(typeof err === "string" ? err : err?.message || "Login failed");
       setBusy(false);
     }
   };
@@ -148,7 +160,16 @@ export default function Login() {
           </AnimatePresence>
 
           <motion.p variants={item} className="mt-6 text-center text-sm text-muted">
-            Select your profile to sign in
+            {needsSetup ? (
+              <>
+                No owner account found yet.{" "}
+                <Link to="/setup" className="font-semibold text-brand hover:underline">
+                  Set up restaurant owner account
+                </Link>
+              </>
+            ) : (
+              "Select your profile to sign in"
+            )}
           </motion.p>
         </motion.div>
       </section>

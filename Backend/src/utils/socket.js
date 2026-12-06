@@ -56,6 +56,7 @@ import { Server } from "socket.io";
 import jwt from "jsonwebtoken";
 import { TokenBlacklist } from "../models/modelBlackList.js";
 import { PERMISSIONS, hasPermission } from "./userRoles.js";
+import { getJwtSecret } from "./generatJwt.js";
 
 let io;
 
@@ -68,6 +69,15 @@ const parseCookies = (header = "") =>
       .map(([k, ...v]) => [k, decodeURIComponent(v.join("="))]),
   );
 
+const extractSocketToken = (socket) => {
+  const cookieToken = parseCookies(socket.handshake.headers.cookie).token;
+  if (cookieToken) return cookieToken;
+  if (socket.handshake.auth?.token) return socket.handshake.auth.token;
+  const authHeader = socket.handshake.headers?.authorization || "";
+  const match = String(authHeader).match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+};
+
 export const initSocket = (httpServer) => {
   io = new Server(httpServer, {
     cors: {
@@ -76,16 +86,15 @@ export const initSocket = (httpServer) => {
     },
   });
 
-  
   io.use(async (socket, next) => {
     try {
-      const token = parseCookies(socket.handshake.headers.cookie).token;
+      const token = extractSocketToken(socket);
       if (!token) return next(new Error("unauthorized"));
       if (await TokenBlacklist.exists({ token })) {
         return next(new Error("unauthorized"));
       }
-      
-      socket.user = jwt.verify(token, process.env.SECRET_KEY);
+
+      socket.user = jwt.verify(token, getJwtSecret());
       next();
     } catch {
       next(new Error("unauthorized"));

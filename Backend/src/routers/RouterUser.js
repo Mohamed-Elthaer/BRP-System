@@ -11,7 +11,8 @@ const router = express.Router();
 
 const loginLimit = rateLimit({
   windowMs: 5 * 60 * 1000,
-  max: 10,
+  max: 25,
+  skipSuccessfulRequests: true,
   message: {
     status: "error",
     message: "too many login attempts, try again later",
@@ -20,6 +21,7 @@ const loginLimit = rateLimit({
 
 const staffManagers = allowedToken(userRole.OWNER, userRole.MANAGER);
 
+router.get("/setup-status", controllerUsers.getSetupStatus);
 router.post("/register", controllerUsers.register);
 router.post("/login", loginLimit, controllerUsers.login);
 router.post("/logout", verifyToken, controllerUsers.logout);

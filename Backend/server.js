@@ -16,6 +16,7 @@ import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import http from "http";
+import mongoose from "mongoose";
 import httpStatusText from "./src/utils/httpStatusText.js";
 import { connectDB, getDbMode, stopEmbeddedDB } from "./src/config/db.js";
 import { getUploadsDir } from "./src/utils/cloudinaryHelpers.js";
@@ -60,12 +61,14 @@ app.use("/uploads", express.static(getUploadsDir()));
 
 // Health check endpoints (before dbGuard so Electron can check readiness)
 const healthHandler = (_req, res) => {
+  const dbReady = mongoose.connection.readyState === 1;
   res.json({
     success: true,
-    status: "ok",
+    status: dbReady ? "ok" : "starting",
+    dbReady,
     dbMode: getDbMode(),
     cloud: getCloudSyncStatus(),
-    message: "Restaurant ERP API is running",
+    message: dbReady ? "Restaurant ERP API is running" : "Starting local database...",
   });
 };
 app.get("/health", healthHandler);
@@ -91,19 +94,27 @@ app.use("/api/settings", routerSettings);
 app.use("/api/ai", routerAi);
 
 // Serve static compiled Frontend (dist) if available (same-origin cookie & BrowserRouter support)
+// Prefer app.asar.unpacked/dist over app.asar/dist so Express streams real files without ASAR quirks
 const possibleDistPaths = [
+  process.resourcesPath ? path.join(process.resourcesPath, "app.asar.unpacked", "dist") : null,
+  process.resourcesPath ? path.join(process.resourcesPath, "app.asar", "dist") : null,
   path.resolve(__dirname, "../../dist"),
   path.resolve(__dirname, "../dist"),
   path.resolve(__dirname, "../frontend/dist"),
   path.resolve(__dirname, "../../frontend/dist"),
-  process.resourcesPath ? path.join(process.resourcesPath, "app.asar", "dist") : null,
-  process.resourcesPath ? path.join(process.resourcesPath, "app.asar.unpacked", "dist") : null,
 ].filter(Boolean);
 const clientDistPath = possibleDistPaths.find((p) => fs.existsSync(path.join(p, "index.html")));
 
 if (clientDistPath) {
   console.log(`[Server] Serving static frontend from: ${clientDistPath}`);
   app.use(express.static(clientDistPath));
+  // Support relative "./assets/..." or "./logo.png" when reloading nested BrowserRouter routes like /orders/:id
+  const assetsDir = path.join(clientDistPath, "assets");
+  app.get(/\/assets\/(.+)$/, (req, res, next) => {
+    const file = path.join(assetsDir, path.basename(req.params[0]));
+    if (fs.existsSync(file)) return res.sendFile(file);
+    next();
+  });
   app.get("/{*splat}", (req, res, next) => {
     if (!req.path.startsWith("/api") && !req.path.startsWith("/uploads") && !req.path.startsWith("/socket.io")) {
       return res.sendFile(path.join(clientDistPath, "index.html"));
@@ -135,13 +146,6 @@ initSocket(httpServer);
 const PORT = process.env.PORT || 5000;
 
 async function bootstrapServer() {
-  await connectDB();
-  startCloudSyncEngine(30000);
-
-  httpServer.listen(PORT, () => {
-    console.log(`[Server] BRP-System API running on http://localhost:${PORT} (DB mode: ${getDbMode()})`);
-  });
-
   httpServer.on("error", (err) => {
     if (err.code === "EADDRINUSE") {
       console.warn(`[Server] Port ${PORT} already in use. Retaining existing service.`);
@@ -149,6 +153,15 @@ async function bootstrapServer() {
       console.error("[Server] HTTP server error:", err);
     }
   });
+
+  // Start HTTP listener immediately so /api/health can report startup progress while DB connects
+  httpServer.listen(PORT, () => {
+    console.log(`[Server] HTTP listener bound on http://localhost:${PORT}, connecting database...`);
+  });
+
+  await connectDB();
+  startCloudSyncEngine(30000);
+  console.log(`[Server] BRP-System API ready on http://localhost:${PORT} (DB mode: ${getDbMode()})`);
 }
 
 bootstrapServer().catch((err) => {

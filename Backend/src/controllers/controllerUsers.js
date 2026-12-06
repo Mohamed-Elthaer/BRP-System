@@ -14,15 +14,23 @@ import userRole, {
   canManageRole,
 } from "../utils/userRoles.js";
 import { TokenBlacklist } from "../models/modelBlackList.js";
+import { getDbMode } from "../config/db.js";
+import { runCloudSyncCycle } from "../services/cloudSyncEngine.js";
 
-const isHttpsProd =
-  process.env.NODE_ENV === "production" && !process.env.ELECTRON_APP;
-
-const cookieOption = {
-  httpOnly: true,
-  secure: isHttpsProd,
-  sameSite: isHttpsProd ? "none" : "lax",
-  maxAge: 7 * 24 * 60 * 60 * 1000,
+const getCookieOptions = (req) => {
+  const isSecureReq =
+    Boolean(req?.secure) ||
+    String(req?.headers?.["x-forwarded-proto"] || "").toLowerCase() === "https";
+  const useSecureCookie =
+    process.env.NODE_ENV === "production" &&
+    process.env.ELECTRON_APP !== "true" &&
+    isSecureReq;
+  return {
+    httpOnly: true,
+    secure: useSecureCookie,
+    sameSite: useSecureCookie ? "none" : "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  };
 };
 
 const MIN_PASSWORD = 6;
@@ -49,16 +57,16 @@ const pick = (obj, fields) =>
     return acc;
   }, {});
 
-const sendWithToken = async (res, user, status = 200) => {
+const sendWithToken = async (req, res, user, status = 200) => {
   const token = await generatJwt({
     id: user._id,
     email: user.email,
     role: user.role,
   });
-  res.cookie("token", token, cookieOption);
+  res.cookie("token", token, getCookieOptions(req));
   res.status(status).json({
     status: httpStatusText.SUCCESS,
-    data: { user, permissions: getPermissions(user.role) },
+    data: { user, permissions: getPermissions(user.role), token },
   });
 };
 
@@ -79,6 +87,21 @@ const getManageableTarget = async (req, includeSalary = false) => {
 };
 
 // ───────────── Auth ─────────────
+
+const getSetupStatus = asyncWrapper(async (_req, res) => {
+  let userCount = await User.estimatedDocumentCount();
+  if (userCount === 0 && getDbMode() === "local") {
+    await Promise.race([
+      runCloudSyncCycle().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 4000)),
+    ]);
+    userCount = await User.estimatedDocumentCount();
+  }
+  res.status(200).json({
+    status: httpStatusText.SUCCESS,
+    data: { needsSetup: userCount === 0 },
+  });
+});
 
 const register = asyncWrapper(async (req, res, next) => {
   if ((await User.estimatedDocumentCount()) > 0) {
@@ -104,7 +127,7 @@ const register = asyncWrapper(async (req, res, next) => {
     role: userRole.OWNER,
   });
 
-  await sendWithToken(res, newUser, 201);
+  await sendWithToken(req, res, newUser, 201);
 });
 
 const login = asyncWrapper(async (req, res, next) => {
@@ -113,9 +136,17 @@ const login = asyncWrapper(async (req, res, next) => {
     return next(fail("Email and password are required", 400));
   }
 
-  const user = await User.findOne({
-    email: String(email).toLowerCase().trim(),
-  }).select("+password");
+  const normalizedEmail = String(email).toLowerCase().trim();
+  let user = await User.findOne({ email: normalizedEmail }).select("+password");
+
+  // On a fresh local Electron install, users may still be pulling from Cloud Atlas on first boot
+  if (!user && getDbMode() === "local" && (await User.estimatedDocumentCount()) === 0) {
+    await Promise.race([
+      runCloudSyncCycle().catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+    user = await User.findOne({ email: normalizedEmail }).select("+password");
+  }
 
   const match = user && (await bcrypt.compare(password, user.password));
   if (!match) return next(fail("Invalid email or password", 401));
@@ -128,7 +159,7 @@ const login = asyncWrapper(async (req, res, next) => {
   await user.save({ validateBeforeSave: false });
   user.password = undefined;
 
-  await sendWithToken(res, user);
+  await sendWithToken(req, res, user);
 });
 
 const logout = asyncWrapper(async (req, res) => {
@@ -138,9 +169,9 @@ const logout = asyncWrapper(async (req, res) => {
     await TokenBlacklist.create({
       token,
       expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
-    });
+    }).catch(() => {});
   }
-  const { maxAge, ...clearOption } = cookieOption;
+  const { maxAge, ...clearOption } = getCookieOptions(req);
   res.clearCookie("token", clearOption);
   res.status(200).json({ status: httpStatusText.SUCCESS, data: null });
 });
@@ -410,6 +441,7 @@ const resetUserPassword = asyncWrapper(async (req, res, next) => {
 });
 
 export default {
+  getSetupStatus,
   register,
   login,
   logout,

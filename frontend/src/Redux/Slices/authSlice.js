@@ -60,21 +60,33 @@ import { createSlice, createAsyncThunk } from "@reduxjs/toolkit";
 import { errMsg, isUnreachable, makeThunk } from "../helpers.js";
 import * as authApi from "../../Api/authApi.js";
 import * as usersApi from "../../Api/usersApi.js";
+import { clearAuthToken, setAuthToken } from "../../Api/Axios.js";
 
 // نسخة من الجلسة للعرض فقط. السيرفر هو اللي بيفرض الصلاحيات في كل طلب
 const SESSION_KEY = "cache:session";
 const readSession = () => { try { return JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch { return null; } };
 const writeSession = (v) => { try { v ? localStorage.setItem(SESSION_KEY, JSON.stringify(v)) : localStorage.removeItem(SESSION_KEY); } catch {} };
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 // لو السيرفر/النت واقعين بنكمّل بالجلسة المحفوظة بدل ما نرمي المستخدم لصفحة الدخول
 export const fetchMyProfile = createAsyncThunk("auth/fetchMyProfile", async (_, { rejectWithValue }) => {
-  try {
-    return await authApi.getMyProfileUser();
-  } catch (e) {
-    const cached = readSession();
-    if (isUnreachable(e) && cached) return cached;
-    return rejectWithValue(errMsg(e, "Not authenticated"));
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await authApi.getMyProfileUser();
+    } catch (e) {
+      lastError = e;
+      if (isUnreachable(e) && attempt < 2) {
+        await sleep(800);
+        continue;
+      }
+      break;
+    }
   }
+  const cached = readSession();
+  if (isUnreachable(lastError) && cached) return cached;
+  return rejectWithValue(errMsg(lastError, "Not authenticated"));
 });
 export const loginUser = makeThunk("auth/login", authApi.loginUser, "Login failed");
 export const setupOwner = makeThunk("auth/setupOwner", authApi.setupOwner, "Setup failed");
@@ -94,12 +106,16 @@ const signedIn = (state, action) => {
   state.loading = false;
   state.user = action.payload.user;
   state.permissions = action.payload.permissions;
+  if (action.payload?.token) {
+    setAuthToken(action.payload.token);
+  }
   writeSession({ user: state.user, permissions: state.permissions });
 };
 const signedOut = (state) => {
   state.loading = false;
   state.user = null;
   state.permissions = [];
+  clearAuthToken();
   writeSession(null);
 };
 

@@ -491,10 +491,10 @@ export function startCloudSyncEngine(intervalMs = 30000) {
   loadPersistedSyncState();
   if (syncTimer) clearInterval(syncTimer);
 
-  // Initial sync 2 seconds after local server boots
+  // Initial sync shortly after local server boots so users & data pull promptly on fresh installs
   setTimeout(() => {
     runCloudSyncCycle().catch(() => {});
-  }, 2000);
+  }, 300);
 
   syncTimer = setInterval(() => {
     runCloudSyncCycle().catch(() => {});

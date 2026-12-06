@@ -1,16 +1,20 @@
-import api from "./Axios";
+import api, { getAuthToken, resolveApiBaseUrl } from "./Axios";
 import { unwrap } from "./helpers";
 
-const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+const BASE_URL = resolveApiBaseUrl();
 
 export const getBriefing = async () => unwrap(await api.get("/ai/briefing"));
 export const sendAiMessage = async (payload) => unwrap(await api.post("/ai/chat", payload));
 
 export async function streamAiMessage({ message, history, onStatus, onToken, onDone, onError }) {
+  const token = getAuthToken();
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
   const res = await fetch(`${BASE_URL}/ai/chat/stream`, {
     method: "POST",
     credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({ message, history }),
   });
 

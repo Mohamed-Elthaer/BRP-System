@@ -2,9 +2,16 @@ import httpStatusText from "../utils/httpStatusText.js";
 import AppError from "../utils/AppError.js";
 import jwt from "jsonwebtoken";
 import { TokenBlacklist } from "../models/modelBlackList.js";
+import { getJwtSecret } from "../utils/generatJwt.js";
+
+const extractBearerToken = (authHeader = "") => {
+  if (typeof authHeader !== "string") return null;
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+};
 
 const verifyToken = async (req, res, next) => {
-  const token = req.cookies?.token;
+  const token = req.cookies?.token || extractBearerToken(req.headers.authorization);
 
   if (!token) {
     return next(
@@ -23,7 +30,7 @@ const verifyToken = async (req, res, next) => {
   }
 
   try {
-    const currentUser = await jwt.verify(token, process.env.SECRET_KEY);
+    const currentUser = await jwt.verify(token, getJwtSecret());
 
     req.currentUser = currentUser;
     req.token = token;

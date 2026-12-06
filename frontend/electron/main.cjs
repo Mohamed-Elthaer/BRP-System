@@ -96,7 +96,8 @@ console.error = function (...args) {
 
 // Start the embedded Express + Local MongoDB server in production / Electron
 let stopDbFn = null;
-let stopSyncFn = null;
+let serverBootFailed = false;
+let isQuitting = false;
 
 async function startServer() {
   try {
@@ -132,30 +133,113 @@ async function startServer() {
       }
       logError("✓ Embedded BRP-System server module loaded.", "");
     } else {
+      serverBootFailed = true;
       logError("ℹ Embedded server entry point not found: " + prodServerPath, "");
     }
   } catch (err) {
+    serverBootFailed = true;
     logError("❌ Failed to start embedded server", err);
   }
 }
 
-async function waitForServerReady(timeoutMs = 15000) {
-  const startTime = Date.now();
-  while (Date.now() - startTime < timeoutMs) {
-    const ready = await new Promise((resolve) => {
-      const req = http.get("http://localhost:5000/api/health", (res) => {
-        resolve(res.statusCode === 200);
-      });
-      req.on("error", () => resolve(false));
-      req.setTimeout(600, () => {
-        req.destroy();
-        resolve(false);
+function checkHealthOnce() {
+  return new Promise((resolve) => {
+    const req = http.get("http://127.0.0.1:5000/api/health", (res) => {
+      let body = "";
+      res.on("data", (chunk) => { body += chunk; });
+      res.on("end", () => {
+        if (res.statusCode !== 200) {
+          return resolve({ reachable: false, dbReady: false });
+        }
+        try {
+          const data = JSON.parse(body);
+          const dbReady =
+            typeof data.dbReady === "boolean" ? data.dbReady : data.status === "ok";
+          resolve({ reachable: true, dbReady });
+        } catch {
+          resolve({ reachable: true, dbReady: true });
+        }
       });
     });
-    if (ready) return true;
-    await new Promise((r) => setTimeout(r, 250));
+    req.on("error", () => resolve({ reachable: false, dbReady: false }));
+    req.setTimeout(800, () => {
+      req.destroy();
+      resolve({ reachable: false, dbReady: false });
+    });
+  });
+}
+
+async function waitForServerReady(timeoutMs = 60000) {
+  const startTime = Date.now();
+  let lastReachable = false;
+  while (Date.now() - startTime < timeoutMs) {
+    const { reachable, dbReady } = await checkHealthOnce();
+    if (reachable) lastReachable = true;
+    if (reachable && dbReady) return { reachable: true, dbReady: true };
+    if (serverBootFailed && !reachable) return { reachable: false, dbReady: false };
+    await new Promise((r) => setTimeout(r, 300));
   }
-  return false;
+  return { reachable: lastReachable, dbReady: false };
+}
+
+function getSplashDataUrl() {
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mat3amy — Starting...</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at top, #173024 0%, #0f1713 70%);
+      color: #f2f7f4;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    .card {
+      text-align: center;
+      padding: 36px 42px;
+      border-radius: 24px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      min-width: 340px;
+    }
+    .brand {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: #4ade80;
+    }
+    .sub {
+      margin-top: 8px;
+      font-size: 14px;
+      color: #9fb3a8;
+    }
+    .spinner {
+      width: 36px;
+      height: 36px;
+      margin: 24px auto 0;
+      border-radius: 50%;
+      border: 3px solid rgba(74, 222, 128, 0.2);
+      border-top-color: #4ade80;
+      animation: spin 0.85s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">Mat3amy</div>
+    <div class="sub">Starting local server &amp; database...</div>
+    <div class="spinner"></div>
+  </div>
+</body>
+</html>`;
+  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
 function createWindow() {
@@ -236,11 +320,16 @@ function createWindow() {
       }
     }
 
-    // Wait for embedded server + local DB to finish booting
-    logError("Waiting for embedded BRP server readiness...", "");
-    const ready = await waitForServerReady(15000);
-    if (ready) {
-      logError("✓ Embedded server responded OK to /api/health.", "");
+    // Show instant branded loading screen while embedded Express + MongoDB boot
+    try {
+      await mainWindow.loadURL(getSplashDataUrl());
+    } catch (_) {}
+
+    // Wait for embedded server + local DB to finish booting (up to 60s for cold starts)
+    logError("Waiting for embedded BRP server & database readiness...", "");
+    const { reachable, dbReady } = await waitForServerReady(60000);
+    if (reachable) {
+      logError(`✓ Embedded server reachable (dbReady=${dbReady}). Loading http://localhost:5000...`, "");
       // Prefer loading from embedded server http://localhost:5000 so httpOnly cookies & BrowserRouter are same-origin!
       try {
         await mainWindow.loadURL("http://localhost:5000");
@@ -310,12 +399,17 @@ app.whenReady().then(() => {
   });
 });
 
-app.on("before-quit", async () => {
-  if (stopDbFn) {
-    try {
-      await stopDbFn();
-    } catch (_) {}
-  }
+app.on("before-quit", async (event) => {
+  if (isQuitting || !stopDbFn) return;
+  event.preventDefault();
+  isQuitting = true;
+  try {
+    await Promise.race([
+      stopDbFn(),
+      new Promise((resolve) => setTimeout(resolve, 4000)),
+    ]);
+  } catch (_) {}
+  app.quit();
 });
 
 app.on("window-all-closed", () => {
