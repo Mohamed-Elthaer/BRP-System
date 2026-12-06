@@ -1,0 +1,15 @@
+cd D:\BRP-System\Backend
+npm start
+
+cd D:\BRP-System\frontend
+npm run dev
+
+cd D:\BRP-System\Agent\backend
+py -3.10 app.py
+
+
+cd D:\BRP-System\Agent\business_strategy_advisor
+
+$env:PYTHONPATH = (Join-Path $PWD "src")
+
+& .\.venv\Scripts\python.exe .\scripts\run.py

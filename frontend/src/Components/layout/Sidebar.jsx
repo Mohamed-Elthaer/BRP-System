@@ -2,7 +2,7 @@ import { NavLink } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  LayoutDashboard, ShoppingCart, ClipboardList, Flame, UtensilsCrossed, Tags, BookOpen, Boxes, Package,
+  LayoutDashboard, ShoppingCart, ClipboardList, Flame, UtensilsCrossed, Tags, BookOpen, Boxes, Package, Brain,
   Truck, Wallet, Receipt, CreditCard, Users, ScrollText, Settings, RefreshCw, LogOut, ChefHat, X, Sparkles,
 } from "lucide-react";
 import usePermission from "../../Hooks/usePermission.js";
@@ -38,6 +38,7 @@ const NAV = [
     { to: "/activity", label: "Activity log", icon: ScrollText, perm: [PERM.LOGS_VIEW] },
     { to: "/sync", label: "Sync", icon: RefreshCw, perm: [PERM.POS_USE] },
     { to: "/ai-assistant", label: "AI Assistant", icon: Sparkles, perm: [PERM.AI_USE] },
+{ to: "/business-advisor", label: "AI Business Advisor", icon: Brain, perm: [PERM.AI_USE] },
     { to: "/settings", label: "Settings", icon: Settings, perm: [PERM.SETTINGS_MANAGE] },
   ] },
 ];

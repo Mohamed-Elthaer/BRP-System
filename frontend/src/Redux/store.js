@@ -18,6 +18,7 @@ import dashboardReducer from "./Slices/dashboardSlice.js";
 import logsReducer from "./Slices/logsSlice.js";
 import syncReducer from "./Slices/syncSlice.js";
 import usersReducer from "./Slices/usersSlice.js";
+import advisorReducer from "./Slices/advisorSlice.js";
 
 export const store = configureStore({
   reducer: {
@@ -42,6 +43,7 @@ export const store = configureStore({
     logs: logsReducer,
     sync: syncReducer,
     users: usersReducer,
+    advisor: advisorReducer,
   },
   // بنبعت File objects (صور/إيصالات) كـ thunk args
   middleware: (getDefault) => getDefault({ serializableCheck: false }),
